@@ -106,7 +106,7 @@ while IFS= read -r f; do
   else
     info "[dry-run] would patch $f"
     for m in "${MINE[@]}"; do
-      grep -n "$GITROOT/$m" "$f" 2>/dev/null | head -2 | sed 's/^/        /'
+      { grep -n "$GITROOT/$m" "$f" 2>/dev/null || true; } | head -2 | sed 's/^/        /'
     done
   fi
   PATCHED=$((PATCHED+1))
