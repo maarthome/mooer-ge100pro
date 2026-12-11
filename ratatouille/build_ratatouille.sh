@@ -10,9 +10,9 @@ git pull --ff-only || echo "    (no fast-forward pull - continuing with current 
 git submodule update --init --recursive --jobs 4
 
 echo "==> Building LV2"
-# Single goal on purpose: the makefile branches on whether 'lv2' is in the goal
-# list, and it sets .NOTPARALLEL, so -j does nothing here.
-make lv2
+# modapp = DSP + X11 UI + MOD GUI in one bundle (lv2 target omits the MOD GUI).
+# Single goal on purpose, and .NOTPARALLEL means -j does nothing here.
+make modapp
 
 echo "==> Installing into ~/.lv2"
 make install
