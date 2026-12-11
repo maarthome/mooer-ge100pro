@@ -81,23 +81,55 @@ for m in "${MINE[@]}"; do
 done
 
 # ------------------------------------------- fix absolute paths in helper scripts
-# Rewrites <gitroot>/<repo> -> <gitroot>/<user>/<repo> inside *.sh, keeping a .bak.
-say "Fixing absolute paths in *.sh"
-for m in "${MINE[@]}"; do
-  target="$DEST/$m"
-  [ -d "$target" ] || target="$GITROOT/$m"   # dry-run: still in the old place
-  while IFS= read -r -d '' f; do
+# Rewrites <gitroot>/<repo> -> <gitroot>/<user>/<repo> in every *.sh under GITROOT
+# (any depth, skipping .git), plus ~/*.sh and ~/bin. Keeps a .bak of each file.
+say "Fixing absolute paths in *.sh (whole $GITROOT, plus ~ and ~/bin)"
+CANDIDATES="$(mktemp)"
+find "$GITROOT" -name '.git' -prune -o -name '*.sh' -print 2>/dev/null > "$CANDIDATES" || true
+find "$HOME" -maxdepth 1 -name '*.sh' -print 2>/dev/null >> "$CANDIDATES" || true
+[ -d "$HOME/bin" ] && find "$HOME/bin" -maxdepth 1 -type f -print 2>/dev/null >> "$CANDIDATES" || true
+
+PATCHED=0
+while IFS= read -r f; do
+  [ -f "$f" ] || continue
+  hit=0
+  for m in "${MINE[@]}"; do
+    grep -q "$GITROOT/$m" "$f" 2>/dev/null && { hit=1; break; }
+  done
+  [ "$hit" = 1 ] || continue
+  if [ "$GO" = 1 ]; then
+    cp "$f" "$f.bak"
+    for m in "${MINE[@]}"; do
+      sed -i "s|$GITROOT/$m/|$DEST/$m/|g; s|$GITROOT/$m\b|$DEST/$m|g" "$f"
+    done
+    info "patched $f  (backup alongside as .bak)"
+  else
+    info "[dry-run] would patch $f"
+    for m in "${MINE[@]}"; do
+      grep -n "$GITROOT/$m" "$f" 2>/dev/null | head -2 | sed 's/^/        /'
+    done
+  fi
+  PATCHED=$((PATCHED+1))
+done < "$CANDIDATES"
+rm -f "$CANDIDATES"
+info "$PATCHED file(s) referencing moved repos"
+
+# ------------------------------------- report non-script references (not patched)
+say "Other references found (NOT patched - check these by hand)"
+OTHERREF=0
+while IFS= read -r f; do
+  for m in "${MINE[@]}"; do
     if grep -q "$GITROOT/$m" "$f" 2>/dev/null; then
-      if [ "$GO" = 1 ]; then
-        sed -i.bak "s|$GITROOT/$m|$DEST/$m|g" "$f"
-        info "patched $f  (backup: $(basename "$f").bak)"
-      else
-        info "[dry-run] would patch $f"
-        grep -n "$GITROOT/$m" "$f" | head -3 | sed 's/^/        /'
-      fi
+      info "$f"
+      OTHERREF=1
+      break
     fi
-  done < <(find "$target" -maxdepth 2 -name '*.sh' -print0 2>/dev/null)
-done
+  done
+done < <(find "$HOME/.config" "$HOME/.local/share/applications" -type f \
+           \( -name '*.service' -o -name '*.desktop' -o -name '*.conf' -o -name '*.yml' -o -name '*.json' \) \
+           2>/dev/null)
+[ "$OTHERREF" = 1 ] || info "none found in ~/.config or ~/.local/share/applications"
+warn "System units in /etc are not scanned - check with: sudo grep -rl '$GITROOT/' /etc 2>/dev/null"
 
 # ------------------------------------------------------- report stale build dirs
 say "Stale build directories (absolute paths baked in - must be reconfigured)"
