@@ -148,12 +148,18 @@ else
 fi
 
 hdr "KERNEL COMPLAINTS (2 days)"
-journalctl -k --since "-2 days" 2>/dev/null |
-    grep -i -E "mmc|nvme|under-volt|throttl|oom-kill|I/O error|ext4-fs error" | tail -15
-echo "(nothing above = no storage errors, no out-of-memory kills)"
+# Real faults only. A plain mention of mmcblk/nvme is normal boot chatter.
+k=$(journalctl -k --since "-2 days" 2>/dev/null | grep -i -E \
+    "under-volt|undervoltage|throttl|oom-kill|out of memory|I/O error|\
+ext4-fs error|ext4-fs warning|mmc[0-9].*(error|timeout|reset)|\
+nvme.*(error|timeout|reset|controller is down)" | tail -15)
+if [ -n "$k" ]; then echo "$k"
+else echo "  clean - no storage errors, no out-of-memory kills, no under-voltage"; fi
 
 hdr "SERVICE ERRORS (1 day)"
-journalctl --since "-1 day" -p err --no-pager 2>/dev/null | tail -15
+# Kernel messages have their own section above; skip them here.
+e=$(journalctl --since "-1 day" -p err --no-pager 2>/dev/null | grep -v " kernel: " | tail -15)
+if [ -n "$e" ]; then echo "$e"; else echo "  none"; fi
 
 hdr "RUNNING SERVICES"
 systemctl list-units --type=service --state=running --no-pager --no-legend 2>/dev/null | awk '{print "  " $1}'
