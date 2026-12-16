@@ -265,6 +265,9 @@ def cmd_convert(args):
         return 2
     ext = ".aidax" if args.to == "rtneural" else ".nam"
     dest = args.output or os.path.splitext(args.source)[0] + ext
+    if os.path.exists(dest) and not args.overwrite:
+        print(f"{dest} exists; pass --overwrite to replace it", file=sys.stderr)
+        return 2
     with open(dest, "w", encoding="utf-8") as handle:
         json.dump(out, handle)
     note = "  (skip path dropped - this will sound different)" if skip else ""
@@ -288,6 +291,8 @@ def main():
     conv.add_argument("-o", "--output")
     conv.add_argument("--force", action="store_true",
                       help="convert even when the skip path would be lost")
+    conv.add_argument("--overwrite", action="store_true",
+                      help="replace an existing output file")
     conv.set_defaults(func=cmd_convert)
 
     test = sub.add_parser("selftest", help="check the converted weights numerically")
