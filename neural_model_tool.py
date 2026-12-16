@@ -113,17 +113,13 @@ def to_rtneural(doc, force):
     w_ih, w_hh, bias, head_w, head_b, md, hidden, in_size = _weights(doc)
     skip = int(md.get("skip", 0))
     if skip and not force:
-        raise ValueError("model has skip=1; stock RTNeural has no skip layer, so the "
-                         "dry path is dropped unless the plugin reads the \"skip\" key "
-                         "this writes. Re-run with --force.")
+        raise ValueError("model has skip=1; the conversion carries the network only, "
+                         "so the trained dry path is not included. Re-run with --force.")
 
     kernel = [[w_ih[g][i] for g in range(GATES * hidden)] for i in range(in_size)]
     recurrent = [[w_hh[g][h] for g in range(GATES * hidden)] for h in range(hidden)]
     out = {
         "in_shape": [None, in_size],
-        # RTNeural's parser reads in_shape and layers and ignores the rest, so
-        # this rides along for a plugin that knows to add the dry path back.
-        "skip": skip,
         "layers": [
             {"type": "lstm", "activation": "", "shape": [None, hidden],
              "weights": [kernel, recurrent, bias]},
