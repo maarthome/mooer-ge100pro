@@ -14,7 +14,8 @@ Ratatouille hands .json and .aidax straight to RTNeural's parser and swallows
 the exception, so a trainer-dialect file fails silently: no error, no sound
 change. That is the usual reason a model "does not load".
 
-    neural_model_tool.py batch [DIR]            every .json here -> Json_Converted/
+    neural_model_tool.py                        every .json here -> Json_Converted/
+    neural_model_tool.py batch [DIR]            the same, with options
     neural_model_tool.py identify DIR_OR_FILE...
     neural_model_tool.py convert --to rtneural IN.json [-o OUT.aidax]
     neural_model_tool.py convert --to nam IN.json [-o OUT.nam]
@@ -357,7 +358,7 @@ def cmd_convert(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub = parser.add_subparsers(dest="cmd")
 
     ident = sub.add_parser("identify", help="report the dialect of files or a tree")
     ident.add_argument("targets", nargs="+")
@@ -388,6 +389,13 @@ def main():
     test.set_defaults(func=lambda a: selftest(a.source))
 
     args = parser.parse_args()
+    if args.cmd is None:
+        # Bare run: convert this directory. Models with a skip connection are
+        # converted too -- refusing by default would make the bare form do
+        # nothing at all for the files people actually have.
+        args = argparse.Namespace(directory=".", into="Json_Converted", to="rtneural",
+                                  force=True, overwrite=False)
+        return cmd_batch(args)
     return args.func(args)
 
 
