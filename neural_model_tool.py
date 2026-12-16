@@ -252,7 +252,11 @@ def cmd_identify(args):
 
 
 def cmd_batch(args):
-    """Convert every trainer-dialect .json in a directory into a subfolder."""
+    """Convert every trainer-dialect .json in a directory into a subfolder.
+
+    Each file is reported by full path, in and out, so the pairing is never in
+    doubt when the names are long and similar.
+    """
     src = os.path.abspath(args.directory)
     dst = os.path.join(src, args.into)
     names = sorted(n for n in os.listdir(src) if n.lower().endswith(".json"))
@@ -263,34 +267,38 @@ def cmd_batch(args):
     ext = ".aidax" if args.to == "rtneural" else ".nam"
     builder = to_rtneural if args.to == "rtneural" else to_nam
     done = skipped = failed = 0
-    reasons = {}
+    needs_force = False
 
+    print(f"scanning {src}\n")
     for name in names:
         path = os.path.join(src, name)
+        dest = os.path.join(dst, os.path.splitext(name)[0] + ext)
+        print(f"in  : {path}")
+
         try:
             doc = load(path)
         except (OSError, ValueError) as exc:
-            reasons[name] = f"unreadable ({exc})"
+            print(f"skip: unreadable ({exc})\n")
             failed += 1
             continue
-        if dialect(doc) != "trainer":
-            reasons[name] = f"{dialect(doc)} dialect, nothing to convert"
+        kind = dialect(doc)
+        if kind != "trainer":
+            print(f"skip: {kind} dialect, nothing to convert\n")
             skipped += 1
             continue
-
-        dest = os.path.join(dst, os.path.splitext(name)[0] + ext)
         if os.path.exists(dest) and not args.overwrite:
-            reasons[name] = "already converted"
+            print(f"skip: output exists, use --overwrite\n      {dest}\n")
             skipped += 1
             continue
         try:
             out, skip = builder(doc, args.force)
         except ValueError as exc:
-            reasons[name] = str(exc).split(";")[0]
+            needs_force = needs_force or "skip=1" in str(exc)
+            print(f"skip: {str(exc).split(';')[0]}\n")
             skipped += 1
             continue
         if selftest_quiet(doc) is False:
-            reasons[name] = "weights did not check out - NOT converted"
+            print("skip: weights did not check out, NOT converted\n")
             failed += 1
             continue
 
@@ -298,13 +306,12 @@ def cmd_batch(args):
         with open(dest, "w", encoding="utf-8") as handle:
             json.dump(out, handle)
         done += 1
-        print(f"  {name}  ->  {args.into}/{os.path.basename(dest)}"
-              + ("   (skip path dropped)" if skip else ""))
+        print(f"out : {dest}" + ("   (skip path dropped)" if skip else "") + "\n")
 
-    for name, why in reasons.items():
-        print(f"  {name}: {why}")
-    print(f"\n{done} converted into {dst}, {skipped} skipped, {failed} failed")
-    if skipped and any("skip=1" in w for w in reasons.values()):
+    print(f"{done} converted, {skipped} skipped, {failed} failed")
+    if done:
+        print(f"output directory: {dst}")
+    if needs_force:
         print("re-run with --force to convert the ones with a skip connection")
     return 1 if failed else 0
 
