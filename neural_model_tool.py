@@ -14,6 +14,7 @@ Ratatouille hands .json and .aidax straight to RTNeural's parser and swallows
 the exception, so a trainer-dialect file fails silently: no error, no sound
 change. That is the usual reason a model "does not load".
 
+    neural_model_tool.py batch [DIR]            every .json here -> Json_Converted/
     neural_model_tool.py identify DIR_OR_FILE...
     neural_model_tool.py convert --to rtneural IN.json [-o OUT.aidax]
     neural_model_tool.py convert --to nam IN.json [-o OUT.nam]
@@ -250,6 +251,77 @@ def cmd_identify(args):
     return 0
 
 
+def cmd_batch(args):
+    """Convert every trainer-dialect .json in a directory into a subfolder."""
+    src = os.path.abspath(args.directory)
+    dst = os.path.join(src, args.into)
+    names = sorted(n for n in os.listdir(src) if n.lower().endswith(".json"))
+    if not names:
+        print(f"no .json files in {src}")
+        return 0
+
+    ext = ".aidax" if args.to == "rtneural" else ".nam"
+    builder = to_rtneural if args.to == "rtneural" else to_nam
+    done = skipped = failed = 0
+    reasons = {}
+
+    for name in names:
+        path = os.path.join(src, name)
+        try:
+            doc = load(path)
+        except (OSError, ValueError) as exc:
+            reasons[name] = f"unreadable ({exc})"
+            failed += 1
+            continue
+        if dialect(doc) != "trainer":
+            reasons[name] = f"{dialect(doc)} dialect, nothing to convert"
+            skipped += 1
+            continue
+
+        dest = os.path.join(dst, os.path.splitext(name)[0] + ext)
+        if os.path.exists(dest) and not args.overwrite:
+            reasons[name] = "already converted"
+            skipped += 1
+            continue
+        try:
+            out, skip = builder(doc, args.force)
+        except ValueError as exc:
+            reasons[name] = str(exc).split(";")[0]
+            skipped += 1
+            continue
+        if selftest_quiet(doc) is False:
+            reasons[name] = "weights did not check out - NOT converted"
+            failed += 1
+            continue
+
+        os.makedirs(dst, exist_ok=True)
+        with open(dest, "w", encoding="utf-8") as handle:
+            json.dump(out, handle)
+        done += 1
+        print(f"  {name}  ->  {args.into}/{os.path.basename(dest)}"
+              + ("   (skip path dropped)" if skip else ""))
+
+    for name, why in reasons.items():
+        print(f"  {name}: {why}")
+    print(f"\n{done} converted into {dst}, {skipped} skipped, {failed} failed")
+    if skipped and any("skip=1" in w for w in reasons.values()):
+        print("re-run with --force to convert the ones with a skip connection")
+    return 1 if failed else 0
+
+
+def selftest_quiet(doc):
+    """True/False/None - the numeric check, without printing."""
+    try:
+        model, skip = to_rtneural(doc, force=True)
+    except ValueError:
+        return None
+    xs = [0.0, 0.3, -0.7, 0.9, -0.2, 0.55, -0.95, 0.1, 0.0, -0.4]
+    ref = _forward_reference(doc, xs)
+    got = _forward_rtneural(model, xs)
+    dry = [r - (x if skip else 0.0) for r, x in zip(ref, xs)]
+    return max(abs(a - b) for a, b in zip(dry, got)) < 1e-9
+
+
 def cmd_convert(args):
     doc = load(args.source)
     kind = dialect(doc)
@@ -294,6 +366,15 @@ def main():
     conv.add_argument("--overwrite", action="store_true",
                       help="replace an existing output file")
     conv.set_defaults(func=cmd_convert)
+
+    batch = sub.add_parser("batch", help="convert every .json here into a subfolder")
+    batch.add_argument("directory", nargs="?", default=".")
+    batch.add_argument("--into", default="Json_Converted", help="output subfolder")
+    batch.add_argument("--to", choices=("rtneural", "nam"), default="rtneural")
+    batch.add_argument("--force", action="store_true",
+                       help="convert even when the skip path would be lost")
+    batch.add_argument("--overwrite", action="store_true")
+    batch.set_defaults(func=cmd_batch)
 
     test = sub.add_parser("selftest", help="check the converted weights numerically")
     test.add_argument("source")
