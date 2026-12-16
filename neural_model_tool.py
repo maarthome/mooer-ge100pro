@@ -63,7 +63,19 @@ def describe(path):
         detail = " -> ".join(str(l.get("type")) for l in doc.get("layers", []))
     elif kind == "nam":
         cfg = doc.get("config", {})
-        detail = f"{doc.get('architecture')} hidden={cfg.get('hidden_size','?')}"
+        arch = str(doc.get("architecture"))
+        if "hidden_size" in cfg:                      # LSTM
+            detail = f"{arch} hidden={cfg['hidden_size']} layers={cfg.get('num_layers','?')}"
+        elif isinstance(cfg.get("layers_configs"), list):   # WaveNet
+            blocks = cfg["layers_configs"]
+            chans = "+".join(str(b.get("channels", "?")) for b in blocks)
+            dil = sum(len(b.get("dilations", [])) for b in blocks)
+            detail = f"{arch} channels={chans} dilations={dil}"
+        else:
+            detail = arch
+        rate = doc.get("sample_rate") or doc.get("metadata", {}).get("sample_rate")
+        if rate:
+            detail += f" @{int(rate)}"
     else:
         detail = ", ".join(list(doc)[:4]) if isinstance(doc, dict) else "?"
     return kind, detail
